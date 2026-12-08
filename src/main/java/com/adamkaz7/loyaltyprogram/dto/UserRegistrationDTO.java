@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 public record UserRegistrationDTO(
         @NotBlank String firstName,
         @NotBlank String lastName,
-        @NotBlank @Email String email
+        @NotBlank @Email String email,
+        Long programId
 ) {
 }

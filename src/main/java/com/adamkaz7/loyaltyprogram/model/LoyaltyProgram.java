@@ -42,6 +42,11 @@ public class LoyaltyProgram {
         this.endDate = dto.endDate();
     }
 
+    public boolean isActiveOn(LocalDate date) {
+        return (startDate == null || !startDate.isAfter(date))
+                && (endDate == null || !date.isAfter(endDate));
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

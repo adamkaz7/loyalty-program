@@ -48,8 +48,15 @@ public class UserControllerTest {
 
     @BeforeEach
     void setUp() {
-        registrationDTO = new UserRegistrationDTO("Jan", "Kowalski", EMAIL);
-        userDTO = new UserDTO(USER_ID, "Jan", "Kowalski", EMAIL, LocalDateTime.of(2026, 1, 1, 12, 0));
+        registrationDTO = new UserRegistrationDTO("Jan", "Kowalski", EMAIL, null);
+        userDTO = new UserDTO(
+                USER_ID,
+                "Jan",
+                "Kowalski",
+                EMAIL,
+                LocalDateTime.of(2026, 1, 1, 12, 0),
+                List.of()
+        );
     }
 
     @Test
@@ -105,8 +112,15 @@ public class UserControllerTest {
     @Test
     void updateUser_ValidDto_ReturnsOk() throws Exception {
         // given
-        UserRegistrationDTO updatedRegistrationDTO = new UserRegistrationDTO("Anna", "Nowak", "anna@example.com");
-        UserDTO updatedUserDTO = new UserDTO(USER_ID, "Anna", "Nowak", "anna@example.com", LocalDateTime.of(2026, 1, 1, 12, 0));
+        UserRegistrationDTO updatedRegistrationDTO = new UserRegistrationDTO("Anna", "Nowak", "anna@example.com", null);
+        UserDTO updatedUserDTO = new UserDTO(
+                USER_ID,
+                "Anna",
+                "Nowak",
+                "anna@example.com",
+                LocalDateTime.of(2026, 1, 1, 12, 0),
+                List.of()
+        );
         when(userService.updateUser(USER_ID, updatedRegistrationDTO)).thenReturn(updatedUserDTO);
         // when & then
         mockMvc.perform(put("/users/{userId}", USER_ID)
@@ -154,7 +168,7 @@ public class UserControllerTest {
     @Test
     void addUser_InvalidEmail_ReturnsBadRequest() throws Exception {
         // given
-        UserRegistrationDTO invalidDTO = new UserRegistrationDTO("Jan", "Kowalski", "not-an-email");
+        UserRegistrationDTO invalidDTO = new UserRegistrationDTO("Jan", "Kowalski", "not-an-email", null);
         // when & then
         mockMvc.perform(post("/users")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 public class UserService {
     private final UserRepository userRepository;
     private final UserMapper userMapper;
+    private final MembershipService membershipService;
 
     @Transactional
     public UserDTO addUser(UserRegistrationDTO dto) {
@@ -28,7 +29,10 @@ public class UserService {
         }
         User user = userMapper.toEntity(dto, LocalDateTime.now());
         user = userRepository.save(user);
-        return userMapper.toDto(user);
+        if (dto.programId() != null) {
+            membershipService.joinProgram(user.getId(), dto.programId());
+        }
+        return toDto(user);
     }
 
     @Transactional(readOnly = true)
@@ -41,13 +45,13 @@ public class UserService {
         } else {
             users = userRepository.findAll(pageable);
         }
-        return users.map(userMapper::toDto);
+        return users.map(this::toDto);
     }
 
     @Transactional(readOnly = true)
     public UserDTO getUserById(Long userId) {
         User user = findUserById(userId);
-        return userMapper.toDto(user);
+        return toDto(user);
     }
 
     @Transactional
@@ -58,7 +62,7 @@ public class UserService {
         }
         user.updateUser(dto);
         user = userRepository.save(user);
-        return userMapper.toDto(user);
+        return toDto(user);
     }
 
     @Transactional
@@ -70,5 +74,9 @@ public class UserService {
     private User findUserById(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("User " + userId + " not found"));
+    }
+
+    private UserDTO toDto(User user) {
+        return userMapper.toDto(user, membershipService.getProgramIds(user.getId()));
     }
 }

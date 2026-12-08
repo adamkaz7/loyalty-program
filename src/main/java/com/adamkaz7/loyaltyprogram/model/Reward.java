@@ -1,11 +1,8 @@
 package com.adamkaz7.loyaltyprogram.model;
 
-import com.adamkaz7.loyaltyprogram.dto.EarningRuleRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.RewardRequestDTO;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;

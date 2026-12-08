@@ -31,10 +31,13 @@ import static org.mockito.Mockito.when;
 
 public class UserServiceTest {
     private static final Long USER_ID = 1L;
+    private static final Long PROGRAM_ID = 10L;
     private static final String EMAIL = "jan@example.com";
+
     private UserRepository userRepository;
     private UserMapper userMapper;
     private UserService userService;
+    private MembershipService membershipService;
     private User user;
     private UserRegistrationDTO registrationDTO;
     private UserDTO userDTO;
@@ -43,7 +46,8 @@ public class UserServiceTest {
     void setUp() {
         userRepository = mock(UserRepository.class);
         userMapper = mock(UserMapper.class);
-        userService = new UserService(userRepository, userMapper);
+        membershipService = mock(MembershipService.class);
+        userService = new UserService(userRepository, userMapper, membershipService);
         user = User.builder()
                 .id(USER_ID)
                 .firstName("Jan")
@@ -51,8 +55,15 @@ public class UserServiceTest {
                 .email(EMAIL)
                 .registeredAt(LocalDateTime.of(2026, 1, 1, 12, 0))
                 .build();
-        registrationDTO = new UserRegistrationDTO("Jan", "Kowalski", EMAIL);
-        userDTO = new UserDTO(USER_ID, "Jan", "Kowalski", EMAIL, LocalDateTime.of(2026, 1, 1, 12, 0));
+        registrationDTO = new UserRegistrationDTO("Jan", "Kowalski", EMAIL, null);
+        userDTO = new UserDTO(
+                USER_ID,
+                "Jan",
+                "Kowalski",
+                EMAIL,
+                LocalDateTime.of(2026, 1, 1, 12, 0),
+                List.of()
+        );
     }
 
     @Test
@@ -61,13 +72,46 @@ public class UserServiceTest {
         when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
         when(userMapper.toEntity(eq(registrationDTO), any(LocalDateTime.class))).thenReturn(user);
         when(userRepository.save(user)).thenReturn(user);
-        when(userMapper.toDto(user)).thenReturn(userDTO);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of());
+        when(userMapper.toDto(user, List.of())).thenReturn(userDTO);
         // when
         UserDTO result = userService.addUser(registrationDTO);
         // then
         assertAll(
                 () -> assertEquals(userDTO, result),
+                () -> verify(membershipService, never()).joinProgram(any(), any()),
                 () -> verify(userRepository).save(user)
+        );
+    }
+
+    @Test
+    void addUser_ProgramIdGiven_JoinsProgram() {
+        // given
+        UserRegistrationDTO dtoWithProgram = new UserRegistrationDTO(
+                "Jan",
+                "Kowalski",
+                EMAIL,
+                PROGRAM_ID
+        );
+        UserDTO userWithProgramDTO = new UserDTO(
+                USER_ID,
+                "Jan",
+                "Kowalski",
+                EMAIL,
+                LocalDateTime.of(2026, 1, 1, 12, 0),
+                List.of(PROGRAM_ID)
+        );
+        when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
+        when(userMapper.toEntity(eq(dtoWithProgram), any(LocalDateTime.class))).thenReturn(user);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of(PROGRAM_ID));
+        when(userRepository.save(user)).thenReturn(user);
+        when(userMapper.toDto(user, List.of(PROGRAM_ID))).thenReturn(userWithProgramDTO);
+        // when
+        UserDTO result = userService.addUser(dtoWithProgram);
+        // then
+        assertAll(
+                () -> assertEquals(userWithProgramDTO, result),
+                () -> verify(membershipService).joinProgram(USER_ID, PROGRAM_ID)
         );
     }
 
@@ -76,7 +120,8 @@ public class UserServiceTest {
         // given
         Pageable pageable = PageRequest.of(0, 10);
         when(userRepository.findByEmail(EMAIL, pageable)).thenReturn(new PageImpl<>(List.of(user)));
-        when(userMapper.toDto(user)).thenReturn(userDTO);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of());
+        when(userMapper.toDto(user, List.of())).thenReturn(userDTO);
         // when
         Page<UserDTO> result = userService.getAllUsers(null, EMAIL, pageable);
         // then
@@ -93,7 +138,8 @@ public class UserServiceTest {
         // given
         Pageable pageable = PageRequest.of(0, 10);
         when(userRepository.findByLastNameContainingIgnoreCase("Kowalski", pageable)).thenReturn(new PageImpl<>(List.of(user)));
-        when(userMapper.toDto(user)).thenReturn(userDTO);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of());
+        when(userMapper.toDto(user, List.of())).thenReturn(userDTO);
         // when
         Page<UserDTO> result = userService.getAllUsers("Kowalski", null, pageable);
         // then
@@ -110,7 +156,8 @@ public class UserServiceTest {
         // given
         Pageable pageable = PageRequest.of(0, 10);
         when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(user)));
-        when(userMapper.toDto(user)).thenReturn(userDTO);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of());
+        when(userMapper.toDto(user, List.of())).thenReturn(userDTO);
         // when
         Page<UserDTO> result = userService.getAllUsers(null, null, pageable);
         // then
@@ -125,7 +172,8 @@ public class UserServiceTest {
     void getUserById_UserExists_ReturnsUserDTO() {
         // given
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(userMapper.toDto(user)).thenReturn(userDTO);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of());
+        when(userMapper.toDto(user, List.of())).thenReturn(userDTO);
         // when
         UserDTO result = userService.getUserById(USER_ID);
         // then
@@ -135,12 +183,20 @@ public class UserServiceTest {
     @Test
     void updateUser_ValidDto_ReturnsUpdatedUserDTO() {
         // given
-        UserRegistrationDTO updatedRegistrationDTO = new UserRegistrationDTO("Anna", "Nowak", "anna@example.com");
-        UserDTO updatedUserDTO = new UserDTO(USER_ID, "Anna", "Nowak", "anna@example.com", LocalDateTime.of(2026, 1, 1, 12, 0));
+        UserRegistrationDTO updatedRegistrationDTO = new UserRegistrationDTO("Anna", "Nowak", "anna@example.com", null);
+        UserDTO updatedUserDTO = new UserDTO(
+                USER_ID,
+                "Anna",
+                "Nowak",
+                "anna@example.com",
+                LocalDateTime.of(2026, 1, 1, 12, 0),
+                List.of()
+        );
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(userRepository.existsByEmailAndIdNot("anna@example.com", USER_ID)).thenReturn(false);
         when(userRepository.save(user)).thenReturn(user);
-        when(userMapper.toDto(user)).thenReturn(updatedUserDTO);
+        when(membershipService.getProgramIds(USER_ID)).thenReturn(List.of());
+        when(userMapper.toDto(user, List.of())).thenReturn(updatedUserDTO);
         // when
         UserDTO result = userService.updateUser(USER_ID, updatedRegistrationDTO);
         // then
@@ -198,7 +254,7 @@ public class UserServiceTest {
     void updateUser_EmailTakenByOtherUser_ThrowsConflictException() {
         // given
         UserRegistrationDTO updatedRegistrationDTO = new UserRegistrationDTO(
-                "Anna", "Nowak", "anna@example.com"
+                "Anna", "Nowak", "anna@example.com", null
         );
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(userRepository.existsByEmailAndIdNot("anna@example.com", USER_ID)).thenReturn(true);

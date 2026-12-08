@@ -51,7 +51,11 @@ public class ProgramServiceTest {
                 .endDate(LocalDate.of(2026, 12, 31))
                 .build();
         programDTO = new ProgramDTO(
-                PROGRAM_ID, NAME, "desc", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)
+                PROGRAM_ID,
+                NAME,
+                "desc",
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 12, 31)
         );
     }
 
