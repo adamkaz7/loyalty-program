@@ -36,6 +36,10 @@ public class Membership {
     @Column(nullable = false)
     private Integer pointsBalance;
 
+    public void changeBalance(int points) {
+        this.pointsBalance += points;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

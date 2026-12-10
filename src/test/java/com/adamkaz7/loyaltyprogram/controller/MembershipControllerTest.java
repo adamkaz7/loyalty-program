@@ -29,7 +29,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public class MembershipControllerTest {
     private static final Long USER_ID = 1L;
     private static final Long PROGRAM_ID = 10L;
-    private static final Long MEMBERSHIP_ID = 100L;
 
     @Autowired
     private MockMvc mockMvc;
