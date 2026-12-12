@@ -131,7 +131,7 @@ public class MembershipServiceTest {
         when(programRepository.existsById(PROGRAM_ID)).thenReturn(true);
         when(membershipRepository.findByProgramId(PROGRAM_ID)).thenReturn(List.of(membership));
         when(userRepository.findAllById(List.of(USER_ID))).thenReturn(List.of(user));
-        when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(membership));
+        when(membershipRepository.findByUserIdIn(any())).thenReturn(List.of(membership));
         when(userMapper.toDto(user, List.of(PROGRAM_ID))).thenReturn(userDTO);
         // when
         List<UserDTO> result = membershipService.getProgramUsers(PROGRAM_ID);

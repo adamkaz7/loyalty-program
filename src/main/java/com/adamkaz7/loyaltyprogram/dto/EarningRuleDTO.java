@@ -13,6 +13,6 @@ public record EarningRuleDTO(
         Long programId,
         LocalDate startDate,
         LocalDate endDate,
-        @NotNull boolean active
+        boolean active
 ) {
 }

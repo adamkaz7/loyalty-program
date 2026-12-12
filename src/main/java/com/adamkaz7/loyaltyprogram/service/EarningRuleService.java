@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
-
 @Service
 @RequiredArgsConstructor
 public class EarningRuleService {
@@ -27,9 +26,7 @@ public class EarningRuleService {
 
     @Transactional
     public EarningRuleDTO addRule(Long programId, EarningRuleRequestDTO dto) {
-        if (!programRepository.existsById(programId)) {
-            throw new NotFoundException("Program " + programId + " not found");
-        }
+        checkProgramExists(programId);
         if (earningRuleRepository.existsByProgramIdAndEventType(programId, dto.eventType())) {
             throw new ConflictException(
                     "Earning rule for event " + dto.eventType() + " already exists in program " + programId
@@ -43,9 +40,7 @@ public class EarningRuleService {
 
     @Transactional(readOnly = true)
     public Page<EarningRuleDTO> getRulesByProgram(Long programId, Pageable pageable) {
-        if (!programRepository.existsById(programId)) {
-            throw new NotFoundException("Program " + programId + " not found");
-        }
+        checkProgramExists(programId);
         return earningRuleRepository.findByProgramId(programId, pageable).map(earningRuleMapper::toDto);
     }
 
@@ -75,9 +70,15 @@ public class EarningRuleService {
         earningRuleRepository.delete(earningRule);
     }
 
+    private void checkProgramExists(Long programId) {
+        if (!programRepository.existsById(programId)) {
+            throw new NotFoundException("Program " + programId + " not found");
+        }
+    }
+
     private EarningRule findRuleById(Long earningRuleId) {
         return earningRuleRepository.findById(earningRuleId)
-                .orElseThrow(() -> new NotFoundException("Earning rule Id " + earningRuleId + " not found"));
+                .orElseThrow(() -> new NotFoundException("Earning rule " + earningRuleId + " not found"));
     }
 
     private void validateDates(LocalDate startDate, LocalDate endDate) {

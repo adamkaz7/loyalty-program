@@ -20,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -78,8 +80,11 @@ public class MembershipService {
         List<Long> userIds = membershipRepository.findByProgramId(programId).stream()
                 .map(Membership::getUserId)
                 .toList();
+        Map<Long, List<Long>> programIdsByUser = membershipRepository.findByUserIdIn(userIds).stream()
+                .collect(Collectors.groupingBy(
+                        Membership::getUserId, Collectors.mapping(Membership::getProgramId, Collectors.toList())));
         return userRepository.findAllById(userIds).stream()
-                .map(user -> userMapper.toDto(user, getProgramIds(user.getId())))
+                .map(user -> userMapper.toDto(user, programIdsByUser.get(user.getId())))
                 .toList();
     }
 

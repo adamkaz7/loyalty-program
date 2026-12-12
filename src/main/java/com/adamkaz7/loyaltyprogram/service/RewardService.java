@@ -25,9 +25,7 @@ public class RewardService {
 
     @Transactional
     public RewardDTO addReward(Long programId, RewardRequestDTO dto) {
-        if (!programRepository.existsById(programId)) {
-            throw new NotFoundException("Program " + programId + " not found");
-        }
+        checkProgramExists(programId);
         validateDates(dto.startDate(), dto.endDate());
         Reward reward = rewardMapper.toEntity(dto, programId);
         reward = rewardRepository.save(reward);
@@ -36,9 +34,7 @@ public class RewardService {
 
     @Transactional(readOnly = true)
     public Page<RewardDTO> getRewardsByProgram(Long programId, Pageable pageable) {
-        if (!programRepository.existsById(programId)) {
-            throw new NotFoundException("Program " + programId + " not found");
-        }
+        checkProgramExists(programId);
         return rewardRepository.findByProgramId(programId, pageable).map(this::toDto);
     }
 
@@ -61,6 +57,12 @@ public class RewardService {
     public void deleteReward(Long rewardId) {
         Reward reward = findRewardById(rewardId);
         rewardRepository.delete(reward);
+    }
+
+    private void checkProgramExists(Long programId) {
+        if (!programRepository.existsById(programId)) {
+            throw new NotFoundException("Program " + programId + " not found");
+        }
     }
 
     private RewardDTO toDto(Reward reward) {

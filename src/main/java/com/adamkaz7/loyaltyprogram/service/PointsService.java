@@ -25,6 +25,7 @@ import com.adamkaz7.loyaltyprogram.repository.ProgramRepository;
 import com.adamkaz7.loyaltyprogram.repository.RewardRepository;
 import com.adamkaz7.loyaltyprogram.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NonNull;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -80,9 +81,7 @@ public class PointsService {
 
     @Transactional(readOnly = true)
     public PointsSummaryDTO getBalance(Long userId) {
-        if (!userRepository.existsById(userId)) {
-            throw new NotFoundException("User " + userId + " not found");
-        }
+        checkUserExists(userId);
         List<Membership> memberships = membershipRepository.findByUserId(userId);
         List<Long> programIds = memberships.stream()
                 .map(Membership::getProgramId)
@@ -90,10 +89,10 @@ public class PointsService {
         Map<Long, String> programNames = programRepository.findAllById(programIds).stream()
                 .collect(Collectors.toMap(LoyaltyProgram::getId, LoyaltyProgram::getName));
         List<PointsBalanceDTO> programs = memberships.stream()
-                .map(m -> new PointsBalanceDTO(
-                        m.getProgramId(),
-                        programNames.get(m.getProgramId()),
-                        m.getPointsBalance()))
+                .map(membership -> new PointsBalanceDTO(
+                        membership.getProgramId(),
+                        programNames.get(membership.getProgramId()),
+                        membership.getPointsBalance()))
                 .toList();
         int total = programs.stream()
                 .mapToInt(PointsBalanceDTO::points)
@@ -103,9 +102,7 @@ public class PointsService {
 
     @Transactional(readOnly = true)
     public Page<PointsTransactionDTO> getHistory(Long userId, Long programId, TransactionType type, Pageable pageable) {
-        if (!userRepository.existsById(userId)) {
-            throw new NotFoundException("User " + userId + " not found");
-        }
+        checkUserExists(userId);
         Page<PointsTransaction> transactions;
         if (programId != null && type != null) {
             transactions = pointsTransactionRepository.findByUserIdAndProgramIdAndTypeOrderByCreatedAtDesc(userId, programId, type, pageable);
@@ -122,23 +119,11 @@ public class PointsService {
     @Transactional
     public PointsTransactionDTO earnPoints(Long userId, EarnPointsRequestDTO request) {
         LocalDate today = LocalDate.now();
-        if (!userRepository.existsById(userId)) {
-            throw new NotFoundException("User " + userId + " not found");
-        }
+        checkUserExists(userId);
         Membership membership = resolveMembership(userId, request.programId());
         Long programId = membership.getProgramId();
-        LoyaltyProgram program = programRepository.findById(programId).orElseThrow(
-                () -> new NotFoundException("Program " + programId + " not found")
-        );
-        if (!program.isActiveOn(today)) {
-            throw new ConflictException("Program " + program.getName() + " expired");
-        }
-        EarningRule rule = earningRuleRepository.findByProgramIdAndEventType(programId, request.eventType()).orElseThrow(
-                () -> new BusinessException("No rule for event " + request.eventType() + " in program " + program.getName())
-        );
-        if (!rule.isApplicableOn(today)) {
-            throw new ConflictException("Rule " + rule.getName() + " is not active");
-        }
+        LoyaltyProgram program = findActiveProgram(programId, today);
+        EarningRule rule = findApplicableRule(request, programId, program, today);
         int points = rule.getPoints();
         String description = rule.getName() + (request.description() != null ? ": " + request.description() : "");
         Optional<Campaign> campaign = campaignService.findActiveCampaign(programId, request.eventType(), today);
@@ -154,21 +139,14 @@ public class PointsService {
     @Transactional
     public PointsTransactionDTO redeemReward(Long userId, RedeemRequestDTO request) {
         LocalDate today = LocalDate.now();
-        if (!userRepository.existsById(userId)) {
-            throw new NotFoundException("User " + userId + " not found");
-        }
+        checkUserExists(userId);
         Reward reward = rewardRepository.findById(request.rewardId()).orElseThrow(
                 () -> new NotFoundException("Reward " + request.rewardId() + " not found")
         );
         Membership membership = membershipRepository.findByUserIdAndProgramId(userId, reward.getProgramId()).orElseThrow(
                 () -> new ForbiddenException("User " + userId + " is not a member of program " + reward.getProgramId())
         );
-        LoyaltyProgram program = programRepository.findById(reward.getProgramId()).orElseThrow(
-                () -> new NotFoundException("Program " + reward.getProgramId() + " not found")
-        );
-        if (!program.isActiveOn(today)) {
-            throw new ConflictException("Program " + program.getName() + " expired");
-        }
+        findActiveProgram(reward.getProgramId(), today);
         if (!reward.isAvailableOn(today)) {
             throw new ConflictException("Reward " + reward.getName() + " is not available");
         }
@@ -181,6 +159,32 @@ public class PointsService {
             rewardRepository.save(reward);
         }
         return pointsTransactionMapper.toDto(transaction);
+    }
+
+    private void checkUserExists(Long userId) {
+        if (!userRepository.existsById(userId)) {
+            throw new NotFoundException("User " + userId + " not found");
+        }
+    }
+
+    private LoyaltyProgram findActiveProgram(Long programId, LocalDate today) {
+        LoyaltyProgram program = programRepository.findById(programId).orElseThrow(
+                () -> new NotFoundException("Program " + programId + " not found")
+        );
+        if (!program.isActiveOn(today)) {
+            throw new ConflictException("Program " + program.getName() + " expired");
+        }
+        return program;
+    }
+
+    private EarningRule findApplicableRule(EarnPointsRequestDTO request, Long programId, LoyaltyProgram program, LocalDate today) {
+        EarningRule rule = earningRuleRepository.findByProgramIdAndEventType(programId, request.eventType()).orElseThrow(
+                () -> new BusinessException("No rule for event " + request.eventType() + " in program " + program.getName())
+        );
+        if (!rule.isApplicableOn(today)) {
+            throw new ConflictException("Rule " + rule.getName() + " is not active");
+        }
+        return rule;
     }
 
     private Membership resolveMembership(Long userId, Long programId) {

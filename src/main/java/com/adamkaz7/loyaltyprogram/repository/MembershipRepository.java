@@ -1,6 +1,7 @@
 package com.adamkaz7.loyaltyprogram.repository;
 
 import com.adamkaz7.loyaltyprogram.model.Membership;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -12,4 +13,6 @@ public interface MembershipRepository extends JpaRepository<Membership, Long> {
     Optional<Membership> findByUserIdAndProgramId(Long userId, Long programId);
     boolean existsByUserIdAndProgramId(Long userId, Long programId);
     boolean existsByProgramId(Long programId);
+    List<Membership> findByProgramIdOrderByPointsBalanceDesc(Long programId, Pageable pageable);
+    List<Membership> findByUserIdIn(List<Long> userIds);
 }

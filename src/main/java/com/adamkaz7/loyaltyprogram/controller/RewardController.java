@@ -51,7 +51,7 @@ public class RewardController {
         return rewardService.getRewardsByProgram(programId, pageable);
     }
 
-    @Operation(summary = "Get rule by ID")
+    @Operation(summary = "Get reward by ID")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Reward found"),
             @ApiResponse(responseCode = "404", description = "Reward not found",
@@ -77,7 +77,7 @@ public class RewardController {
         return rewardService.updateReward(rewardId, dto);
     }
 
-    @Operation(summary = "Delete Reward by ID")
+    @Operation(summary = "Delete reward by ID")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "204", description = "Reward deleted"),
             @ApiResponse(responseCode = "404", description = "Reward not found",

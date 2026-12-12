@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class EarningRuleController {
     private final EarningRuleService earningRuleService;
 
-    @Operation(summary = "Create a earning rule")
+    @Operation(summary = "Create an earning rule")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "201", description = "Rule created"),
             @ApiResponse(responseCode = "400", description = "Invalid request data",

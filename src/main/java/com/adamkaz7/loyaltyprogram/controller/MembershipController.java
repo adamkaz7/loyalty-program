@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-@Tag(name = "Memberships", description = "Memberships")
+@Tag(name = "Memberships", description = "Memberships management")
 @RestController
 @RequiredArgsConstructor
 public class MembershipController {
