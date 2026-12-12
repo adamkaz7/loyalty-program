@@ -1,8 +1,10 @@
 package com.adamkaz7.loyaltyprogram.controller;
 
+import com.adamkaz7.loyaltyprogram.dto.EarnPointsRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsBalanceDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsSummaryDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsTransactionDTO;
+import com.adamkaz7.loyaltyprogram.exception.ConflictException;
 import com.adamkaz7.loyaltyprogram.exception.NotFoundException;
 import com.adamkaz7.loyaltyprogram.service.PointsService;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,10 +16,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static com.adamkaz7.loyaltyprogram.model.EarningEventType.PURCHASE;
 import static com.adamkaz7.loyaltyprogram.model.TransactionType.EARN;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -26,6 +30,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,6 +47,9 @@ public class PointsControllerTest {
     private PointsService pointsService;
     private PointsSummaryDTO summaryDTO;
     private PointsTransactionDTO transactionDTO;
+    private EarnPointsRequestDTO earnRequest;
+    @Autowired
+    private JsonMapper jsonMapper;
 
     @BeforeEach
     void setUp() {
@@ -64,6 +72,11 @@ public class PointsControllerTest {
                 150,
                 null,
                 null
+        );
+        earnRequest = new EarnPointsRequestDTO(
+                PURCHASE,
+                PROGRAM_ID,
+                "Order 123"
         );
     }
 
@@ -112,6 +125,64 @@ public class PointsControllerTest {
                         jsonPath("$.content[0].points").value(50)
                 );
         verify(pointsService).getHistory(eq(USER_ID), eq(PROGRAM_ID), eq(EARN), any(Pageable.class));
+    }
+
+    @Test
+    void earnPoints_ValidRequest_ReturnsOk() throws Exception {
+        // given
+        when(pointsService.earnPoints(USER_ID, earnRequest)).thenReturn(transactionDTO);
+        // when & then
+        mockMvc.perform(post("/users/{userId}/points/earn", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(earnRequest))
+                )
+                .andExpectAll(
+                        status().isOk(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
+                        jsonPath("$.points").value(50),
+                        jsonPath("$.type").value("EARN")
+                );
+        verify(pointsService).earnPoints(USER_ID, earnRequest);
+    }
+
+    @Test
+    void earnPoints_NoEventType_ReturnsBadRequest() throws Exception {
+        // given
+        EarnPointsRequestDTO invalidRequest = new EarnPointsRequestDTO(
+                null,
+                PROGRAM_ID,
+                "Order 123"
+        );
+        // when & then
+        mockMvc.perform(post("/users/{userId}/points/earn", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(invalidRequest))
+                )
+                .andExpectAll(
+                        status().isBadRequest(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON),
+                        jsonPath("$.status").value(400),
+                        jsonPath("$.errors.eventType").exists()
+                );
+        verify(pointsService, never()).earnPoints(any(), any());
+    }
+
+    @Test
+    void earnPoints_RuleInactive_ReturnsConflict() throws Exception {
+        // given
+        when(pointsService.earnPoints(USER_ID, earnRequest)).thenThrow(new ConflictException("Rule Purchase is not active"));
+        // when & then
+        mockMvc.perform(post("/users/{userId}/points/earn", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(earnRequest))
+                )
+                .andExpectAll(
+                        status().isConflict(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON),
+                        jsonPath("$.status").value(409),
+                        jsonPath("$.detail").value("Rule Purchase is not active")
+                );
+        verify(pointsService).earnPoints(USER_ID, earnRequest);
     }
 
     @Test

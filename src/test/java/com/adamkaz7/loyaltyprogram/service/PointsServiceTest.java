@@ -1,12 +1,18 @@
 package com.adamkaz7.loyaltyprogram.service;
 
+import com.adamkaz7.loyaltyprogram.dto.EarnPointsRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsSummaryDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsTransactionDTO;
+import com.adamkaz7.loyaltyprogram.exception.BusinessException;
+import com.adamkaz7.loyaltyprogram.exception.ConflictException;
 import com.adamkaz7.loyaltyprogram.exception.NotFoundException;
 import com.adamkaz7.loyaltyprogram.mapper.PointsTransactionMapper;
+import com.adamkaz7.loyaltyprogram.model.Campaign;
+import com.adamkaz7.loyaltyprogram.model.EarningRule;
 import com.adamkaz7.loyaltyprogram.model.LoyaltyProgram;
 import com.adamkaz7.loyaltyprogram.model.Membership;
 import com.adamkaz7.loyaltyprogram.model.PointsTransaction;
+import com.adamkaz7.loyaltyprogram.repository.EarningRuleRepository;
 import com.adamkaz7.loyaltyprogram.repository.MembershipRepository;
 import com.adamkaz7.loyaltyprogram.repository.PointsTransactionRepository;
 import com.adamkaz7.loyaltyprogram.repository.ProgramRepository;
@@ -22,13 +28,16 @@ import org.springframework.http.HttpStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
+import static com.adamkaz7.loyaltyprogram.model.EarningEventType.PURCHASE;
 import static com.adamkaz7.loyaltyprogram.model.TransactionType.EARN;
 import static com.adamkaz7.loyaltyprogram.model.TransactionType.REDEEM;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -39,17 +48,24 @@ public class PointsServiceTest {
     private static final Long PROGRAM_ID = 10L;
     private static final Long MEMBERSHIP_ID = 100L;
     private static final Long TRANSACTION_ID = 1000L;
+    private static final Long RULE_ID = 5L;
+    private static final Long CAMPAIGN_ID = 15L;
 
     private PointsService pointsService;
+    private CampaignService campaignService;
     private PointsTransactionRepository pointsTransactionRepository;
     private MembershipRepository membershipRepository;
     private UserRepository userRepository;
     private ProgramRepository programRepository;
+    private EarningRuleRepository earningRuleRepository;
     private PointsTransactionMapper pointsTransactionMapper;
     private PointsTransactionDTO transactionDTO;
     private Membership membership;
     private LoyaltyProgram program;
     private PointsTransaction transaction;
+    private EarningRule rule;
+    private EarnPointsRequestDTO earnRequest;
+    private Campaign campaign;
 
     @BeforeEach
     void setUp() {
@@ -58,8 +74,11 @@ public class PointsServiceTest {
         userRepository = mock(UserRepository.class);
         programRepository = mock(ProgramRepository.class);
         pointsTransactionMapper = mock(PointsTransactionMapper.class);
+        earningRuleRepository = mock(EarningRuleRepository.class);
+        campaignService = mock(CampaignService.class);
         pointsService = new PointsService(
-                pointsTransactionRepository, membershipRepository, userRepository, programRepository, pointsTransactionMapper
+                pointsTransactionRepository, membershipRepository, userRepository,
+                programRepository, pointsTransactionMapper, earningRuleRepository, campaignService
         );
         membership = Membership.builder()
                 .id(MEMBERSHIP_ID)
@@ -95,6 +114,30 @@ public class PointsServiceTest {
                 null,
                 null
         );
+        rule = EarningRule.builder()
+                .id(RULE_ID)
+                .name("Purchase")
+                .eventType(PURCHASE)
+                .points(7)
+                .programId(PROGRAM_ID)
+                .active(true)
+                .build();
+        earnRequest = new EarnPointsRequestDTO(
+                PURCHASE,
+                PROGRAM_ID,
+                "Order 123"
+        );
+        campaign = Campaign.builder()
+                .id(CAMPAIGN_ID)
+                .name("Christmas")
+                .description("Double points")
+                .startDate(LocalDate.of(2026, 12, 1))
+                .endDate(LocalDate.of(2026, 12, 31))
+                .multiplier(1.5)
+                .extraPoints(10)
+                .eventType(PURCHASE)
+                .programId(PROGRAM_ID)
+                .build();
     }
 
     @Test
@@ -215,6 +258,120 @@ public class PointsServiceTest {
                 () -> assertEquals("User 1 not found", exception.getMessage()),
                 () -> assertEquals(HttpStatus.NOT_FOUND, exception.getStatus()),
                 () -> verify(pointsTransactionRepository, never()).findByUserIdOrderByCreatedAtDesc(any(), any())
+        );
+    }
+
+    @Test
+    void earnPoints_NoCampaign_AddsRulePoints() {
+        // given
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        when(earningRuleRepository.findByProgramIdAndEventType(PROGRAM_ID, PURCHASE)).thenReturn(Optional.of(rule));
+        when(campaignService.findActiveCampaign(eq(PROGRAM_ID), eq(PURCHASE), any(LocalDate.class))).thenReturn(Optional.empty());
+        when(pointsTransactionRepository.save(any(PointsTransaction.class))).thenReturn(transaction);
+        when(pointsTransactionMapper.toDto(transaction)).thenReturn(transactionDTO);
+        // when
+        PointsTransactionDTO result = pointsService.earnPoints(USER_ID, earnRequest);
+        // then
+        assertAll(
+                () -> assertEquals(transactionDTO, result),
+                () -> assertEquals(107, membership.getPointsBalance()),
+                () -> verify(pointsTransactionRepository).save(any(PointsTransaction.class))
+        );
+    }
+
+    @Test
+    void earnPoints_ActiveCampaign_AppliesMultiplierAndExtraPoints() {
+        // given
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        when(earningRuleRepository.findByProgramIdAndEventType(PROGRAM_ID, PURCHASE)).thenReturn(Optional.of(rule));
+        when(campaignService.findActiveCampaign(eq(PROGRAM_ID), eq(PURCHASE), any(LocalDate.class))).thenReturn(Optional.of(campaign));
+        when(pointsTransactionRepository.save(any(PointsTransaction.class))).thenReturn(transaction);
+        when(pointsTransactionMapper.toDto(transaction)).thenReturn(transactionDTO);
+        // when
+        PointsTransactionDTO result = pointsService.earnPoints(USER_ID, earnRequest);
+        // then
+        assertAll(
+                () -> assertEquals(transactionDTO, result),
+                () -> assertEquals(121, membership.getPointsBalance())
+        );
+    }
+
+    @Test
+    void earnPoints_NoProgramIdAndTwoMemberships_ThrowsBusinessException() {
+        // given
+        EarnPointsRequestDTO request = new EarnPointsRequestDTO(
+                PURCHASE,
+                null,
+                null
+        );
+        Membership otherMembership = Membership.builder()
+                .id(200L)
+                .userId(USER_ID)
+                .programId(20L)
+                .joinedAt(LocalDateTime.of(2026, 1, 1, 12, 0))
+                .pointsBalance(100)
+                .build();
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(membership, otherMembership));
+        // when & then
+        BusinessException exception = assertThrows(
+                BusinessException.class,
+                () -> pointsService.earnPoints(USER_ID, request)
+        );
+        assertAll(
+                () -> assertEquals("User 1 has 2 memberships, programId is required", exception.getMessage()),
+                () -> assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus()),
+                () -> verify(pointsTransactionRepository, never()).save(any())
+        );
+    }
+
+    @Test
+    void earnPoints_NoRule_ThrowsBusinessException() {
+        // given
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        when(earningRuleRepository.findByProgramIdAndEventType(PROGRAM_ID, PURCHASE)).thenReturn(Optional.empty());
+        // when & then
+        BusinessException exception = assertThrows(
+                BusinessException.class,
+                () -> pointsService.earnPoints(USER_ID, earnRequest)
+        );
+        assertAll(
+                () -> assertEquals("No rule for event PURCHASE in program Gold", exception.getMessage()),
+                () -> assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus()),
+                () -> verify(pointsTransactionRepository, never()).save(any())
+        );
+    }
+
+    @Test
+    void earnPoints_RuleInactive_ThrowsConflictException() {
+        // given
+        EarningRule inactive = EarningRule.builder()
+                .id(RULE_ID)
+                .name("Purchase")
+                .eventType(PURCHASE)
+                .points(7)
+                .programId(PROGRAM_ID)
+                .active(false)
+                .build();
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        when(earningRuleRepository.findByProgramIdAndEventType(PROGRAM_ID, PURCHASE)).thenReturn(Optional.of(inactive));
+        // when & then
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> pointsService.earnPoints(USER_ID, earnRequest)
+        );
+        assertAll(
+                () -> assertEquals("Rule Purchase is not active", exception.getMessage()),
+                () -> assertEquals(HttpStatus.CONFLICT, exception.getStatus()),
+                () -> verify(pointsTransactionRepository, never()).save(any())
         );
     }
 }

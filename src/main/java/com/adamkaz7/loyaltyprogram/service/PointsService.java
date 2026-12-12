@@ -1,14 +1,20 @@
 package com.adamkaz7.loyaltyprogram.service;
 
+import com.adamkaz7.loyaltyprogram.dto.EarnPointsRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsBalanceDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsSummaryDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsTransactionDTO;
+import com.adamkaz7.loyaltyprogram.exception.BusinessException;
+import com.adamkaz7.loyaltyprogram.exception.ConflictException;
 import com.adamkaz7.loyaltyprogram.exception.NotFoundException;
 import com.adamkaz7.loyaltyprogram.mapper.PointsTransactionMapper;
+import com.adamkaz7.loyaltyprogram.model.Campaign;
+import com.adamkaz7.loyaltyprogram.model.EarningRule;
 import com.adamkaz7.loyaltyprogram.model.LoyaltyProgram;
 import com.adamkaz7.loyaltyprogram.model.Membership;
 import com.adamkaz7.loyaltyprogram.model.PointsTransaction;
 import com.adamkaz7.loyaltyprogram.model.TransactionType;
+import com.adamkaz7.loyaltyprogram.repository.EarningRuleRepository;
 import com.adamkaz7.loyaltyprogram.repository.MembershipRepository;
 import com.adamkaz7.loyaltyprogram.repository.PointsTransactionRepository;
 import com.adamkaz7.loyaltyprogram.repository.ProgramRepository;
@@ -19,9 +25,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -32,6 +40,8 @@ public class PointsService {
     private final UserRepository userRepository;
     private final ProgramRepository programRepository;
     private final PointsTransactionMapper pointsTransactionMapper;
+    private final EarningRuleRepository earningRuleRepository;
+    private final CampaignService campaignService;
 
     @Transactional
     public PointsTransaction applyTransaction(
@@ -98,5 +108,49 @@ public class PointsService {
             transactions = pointsTransactionRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
         }
         return transactions.map(pointsTransactionMapper::toDto);
+    }
+
+    @Transactional
+    public PointsTransactionDTO earnPoints(Long userId, EarnPointsRequestDTO request) {
+        LocalDate today = LocalDate.now();
+        if (!userRepository.existsById(userId)) {
+            throw new NotFoundException("User " + userId + " not found");
+        }
+        Membership membership = resolveMembership(userId, request.programId());
+        Long programId = membership.getProgramId();
+        LoyaltyProgram program = programRepository.findById(programId).orElseThrow(
+                () -> new NotFoundException("Program " + programId + " not found")
+        );
+        if (!program.isActiveOn(today)) {
+            throw new ConflictException("Program " + program.getName() + " expired");
+        }
+        EarningRule rule = earningRuleRepository.findByProgramIdAndEventType(programId, request.eventType()).orElseThrow(
+                () -> new BusinessException("No rule for event " + request.eventType() + " in program " + program.getName())
+        );
+        if (!rule.isApplicableOn(today)) {
+            throw new ConflictException("Rule " + rule.getName() + " is not active");
+        }
+        int points = rule.getPoints();
+        String description = rule.getName() + (request.description() != null ? ": " + request.description() : "");
+        Optional<Campaign> campaign = campaignService.findActiveCampaign(programId, request.eventType(), today);
+        if (campaign.isPresent()) {
+            Campaign active = campaign.get();
+            points = (int) Math.round(rule.getPoints() * active.getMultiplier()) + active.getExtraPoints();
+            description += " (campaign: " + active.getName() + " x" + active.getMultiplier() + ")";
+        }
+        PointsTransaction transaction = applyTransaction(membership, TransactionType.EARN, points, description, rule.getId(), null);
+        return pointsTransactionMapper.toDto(transaction);
+    }
+
+    private Membership resolveMembership(Long userId, Long programId) {
+        if (programId != null) {
+            return membershipRepository.findByUserIdAndProgramId(userId, programId).orElseThrow(
+                    () -> new BusinessException("User " + userId + " is not a member of program " + programId));
+        }
+        List<Membership> memberships = membershipRepository.findByUserId(userId);
+        if (memberships.size() != 1) {
+            throw new BusinessException("User " + userId + " has " + memberships.size() + " memberships, programId is required");
+        }
+        return memberships.getFirst();
     }
 }
