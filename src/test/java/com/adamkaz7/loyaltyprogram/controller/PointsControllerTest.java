@@ -4,7 +4,9 @@ import com.adamkaz7.loyaltyprogram.dto.EarnPointsRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsBalanceDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsSummaryDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsTransactionDTO;
+import com.adamkaz7.loyaltyprogram.dto.RedeemRequestDTO;
 import com.adamkaz7.loyaltyprogram.exception.ConflictException;
+import com.adamkaz7.loyaltyprogram.exception.ForbiddenException;
 import com.adamkaz7.loyaltyprogram.exception.NotFoundException;
 import com.adamkaz7.loyaltyprogram.service.PointsService;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +42,7 @@ public class PointsControllerTest {
     private static final Long USER_ID = 1L;
     private static final Long PROGRAM_ID = 10L;
     private static final Long TRANSACTION_ID = 100L;
+    private static final Long REWARD_ID = 15L;
 
     @Autowired
     private MockMvc mockMvc;
@@ -48,6 +51,7 @@ public class PointsControllerTest {
     private PointsSummaryDTO summaryDTO;
     private PointsTransactionDTO transactionDTO;
     private EarnPointsRequestDTO earnRequest;
+    private RedeemRequestDTO redeemRequest;
     @Autowired
     private JsonMapper jsonMapper;
 
@@ -77,6 +81,9 @@ public class PointsControllerTest {
                 PURCHASE,
                 PROGRAM_ID,
                 "Order 123"
+        );
+        redeemRequest = new RedeemRequestDTO(
+                REWARD_ID
         );
     }
 
@@ -211,5 +218,59 @@ public class PointsControllerTest {
                         jsonPath("$.detail").value("Invalid value for parameter type")
                 );
         verify(pointsService, never()).getHistory(any(), any(), any(), any());
+    }
+
+    @Test
+    void redeemReward_ValidRequest_ReturnsOk() throws Exception {
+        // given
+        when(pointsService.redeemReward(USER_ID, redeemRequest)).thenReturn(transactionDTO);
+        // when & then
+        mockMvc.perform(post("/users/{userId}/points/redeem", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(redeemRequest)))
+                .andExpectAll(
+                        status().isOk(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
+                        jsonPath("$.id").value(100L),
+                        jsonPath("$.points").value(50)
+                );
+        verify(pointsService).redeemReward(USER_ID, redeemRequest);
+    }
+
+    @Test
+    void redeemReward_NoRewardId_ReturnsBadRequest() throws Exception {
+        // given
+        RedeemRequestDTO otherRedeemRequest = new RedeemRequestDTO(
+                null
+        );
+        // when & then
+        mockMvc.perform(post("/users/{userId}/points/redeem", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(otherRedeemRequest)))
+                .andExpectAll(
+                        status().isBadRequest(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON),
+                        jsonPath("$.status").value(400),
+                        jsonPath("$.errors.rewardId").exists()
+                );
+        verify(pointsService, never()).redeemReward(any(), any());
+    }
+
+    @Test
+    void redeemReward_NotMember_ReturnsForbiddenException() throws Exception {
+        // given
+        when(pointsService.redeemReward(USER_ID, redeemRequest)).thenThrow(
+                new ForbiddenException("User 1 is not a member of program 10"));
+        // when & then
+        mockMvc.perform(post("/users/{userId}/points/redeem", USER_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(redeemRequest)))
+                .andExpectAll(
+                        status().isForbidden(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON),
+                        jsonPath("$.status").value(403),
+                        jsonPath("$.detail").value("User 1 is not a member of program 10")
+                );
+        verify(pointsService).redeemReward(USER_ID, redeemRequest);
     }
 }

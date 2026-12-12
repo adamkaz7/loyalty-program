@@ -56,6 +56,10 @@ public class Reward {
                 && (availableQuantity == null || availableQuantity > 0);
     }
 
+    public void decreaseQuantity() {
+        this.availableQuantity--;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

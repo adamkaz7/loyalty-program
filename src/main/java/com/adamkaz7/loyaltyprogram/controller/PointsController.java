@@ -3,6 +3,7 @@ package com.adamkaz7.loyaltyprogram.controller;
 import com.adamkaz7.loyaltyprogram.dto.EarnPointsRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsSummaryDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsTransactionDTO;
+import com.adamkaz7.loyaltyprogram.dto.RedeemRequestDTO;
 import com.adamkaz7.loyaltyprogram.model.TransactionType;
 import com.adamkaz7.loyaltyprogram.service.PointsService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -72,5 +73,22 @@ public class PointsController {
     @PostMapping("/earn")
     public PointsTransactionDTO earnPoints(@PathVariable Long userId, @Valid @RequestBody EarnPointsRequestDTO request) {
         return pointsService.earnPoints(userId, request);
+    }
+
+    @Operation(summary = "Redeem reward")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Reward redeemed"),
+            @ApiResponse(responseCode = "400", description = "Invalid request or insufficient points",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "403", description = "User is not a member of reward's program",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "404", description = "User or reward not found",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "409", description = "Program expired or reward not available",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ProblemDetail.class)))
+    })
+    @PostMapping("/redeem")
+    public PointsTransactionDTO redeemReward(@PathVariable Long userId, @Valid @RequestBody RedeemRequestDTO request) {
+        return pointsService.redeemReward(userId, request);
     }
 }

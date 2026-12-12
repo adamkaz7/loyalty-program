@@ -3,8 +3,11 @@ package com.adamkaz7.loyaltyprogram.service;
 import com.adamkaz7.loyaltyprogram.dto.EarnPointsRequestDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsSummaryDTO;
 import com.adamkaz7.loyaltyprogram.dto.PointsTransactionDTO;
+import com.adamkaz7.loyaltyprogram.dto.RedeemRequestDTO;
 import com.adamkaz7.loyaltyprogram.exception.BusinessException;
 import com.adamkaz7.loyaltyprogram.exception.ConflictException;
+import com.adamkaz7.loyaltyprogram.exception.ForbiddenException;
+import com.adamkaz7.loyaltyprogram.exception.InsufficientPointsException;
 import com.adamkaz7.loyaltyprogram.exception.NotFoundException;
 import com.adamkaz7.loyaltyprogram.mapper.PointsTransactionMapper;
 import com.adamkaz7.loyaltyprogram.model.Campaign;
@@ -12,10 +15,12 @@ import com.adamkaz7.loyaltyprogram.model.EarningRule;
 import com.adamkaz7.loyaltyprogram.model.LoyaltyProgram;
 import com.adamkaz7.loyaltyprogram.model.Membership;
 import com.adamkaz7.loyaltyprogram.model.PointsTransaction;
+import com.adamkaz7.loyaltyprogram.model.Reward;
 import com.adamkaz7.loyaltyprogram.repository.EarningRuleRepository;
 import com.adamkaz7.loyaltyprogram.repository.MembershipRepository;
 import com.adamkaz7.loyaltyprogram.repository.PointsTransactionRepository;
 import com.adamkaz7.loyaltyprogram.repository.ProgramRepository;
+import com.adamkaz7.loyaltyprogram.repository.RewardRepository;
 import com.adamkaz7.loyaltyprogram.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +55,7 @@ public class PointsServiceTest {
     private static final Long TRANSACTION_ID = 1000L;
     private static final Long RULE_ID = 5L;
     private static final Long CAMPAIGN_ID = 15L;
+    private static final Long REWARD_ID = 20L;
 
     private PointsService pointsService;
     private CampaignService campaignService;
@@ -66,6 +72,9 @@ public class PointsServiceTest {
     private EarningRule rule;
     private EarnPointsRequestDTO earnRequest;
     private Campaign campaign;
+    private RewardRepository rewardRepository;
+    private Reward reward;
+    private RedeemRequestDTO redeemRequest;
 
     @BeforeEach
     void setUp() {
@@ -76,9 +85,10 @@ public class PointsServiceTest {
         pointsTransactionMapper = mock(PointsTransactionMapper.class);
         earningRuleRepository = mock(EarningRuleRepository.class);
         campaignService = mock(CampaignService.class);
+        rewardRepository = mock(RewardRepository.class);
         pointsService = new PointsService(
-                pointsTransactionRepository, membershipRepository, userRepository,
-                programRepository, pointsTransactionMapper, earningRuleRepository, campaignService
+                pointsTransactionRepository, membershipRepository, userRepository, programRepository,
+                pointsTransactionMapper, earningRuleRepository, campaignService, rewardRepository
         );
         membership = Membership.builder()
                 .id(MEMBERSHIP_ID)
@@ -138,6 +148,19 @@ public class PointsServiceTest {
                 .eventType(PURCHASE)
                 .programId(PROGRAM_ID)
                 .build();
+        reward = Reward.builder()
+                .id(REWARD_ID)
+                .name("Coffee")
+                .description("Free coffee")
+                .pointsCost(50)
+                .programId(PROGRAM_ID)
+                .startDate(LocalDate.of(2026, 1, 1))
+                .endDate(null)
+                .active(true)
+                .build();
+        redeemRequest = new RedeemRequestDTO(
+                REWARD_ID
+        );
     }
 
     @Test
@@ -371,6 +394,130 @@ public class PointsServiceTest {
         assertAll(
                 () -> assertEquals("Rule Purchase is not active", exception.getMessage()),
                 () -> assertEquals(HttpStatus.CONFLICT, exception.getStatus()),
+                () -> verify(pointsTransactionRepository, never()).save(any())
+        );
+    }
+
+    @Test
+    void redeemReward_EnoughPoints_DecreasesBalance() {
+        // given
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(rewardRepository.findById(REWARD_ID)).thenReturn(Optional.of(reward));
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        when(pointsTransactionRepository.save(any(PointsTransaction.class))).thenReturn(transaction);
+        when(pointsTransactionMapper.toDto(transaction)).thenReturn(transactionDTO);
+        // when
+        PointsTransactionDTO result = pointsService.redeemReward(USER_ID, redeemRequest);
+        // then
+        assertAll(
+                () -> assertEquals(50, membership.getPointsBalance()),
+                () -> assertEquals(transactionDTO, result),
+                () -> verify(rewardRepository, never()).save(any())
+        );
+    }
+
+    @Test
+    void redeemReward_LimitedQuantity_DecreasesQuantity() {
+        // given
+        Reward otherReward = Reward.builder()
+                .id(REWARD_ID)
+                .name("Coffee")
+                .description("Free coffee")
+                .pointsCost(50)
+                .programId(PROGRAM_ID)
+                .startDate(LocalDate.of(2026, 1, 1))
+                .active(true)
+                .availableQuantity(1)
+                .build();
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(rewardRepository.findById(REWARD_ID)).thenReturn(Optional.of(otherReward));
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        when(pointsTransactionRepository.save(any(PointsTransaction.class))).thenReturn(transaction);
+        when(pointsTransactionMapper.toDto(transaction)).thenReturn(transactionDTO);
+        // when
+        PointsTransactionDTO result = pointsService.redeemReward(USER_ID, redeemRequest);
+        // then
+        assertAll(
+                () -> assertEquals(transactionDTO, result),
+                () -> assertEquals(0, otherReward.getAvailableQuantity()),
+                () -> verify(rewardRepository).save(otherReward)
+        );
+    }
+
+    @Test
+    void redeemReward_InsufficientPoints_ThrowsInsufficientPointsException() {
+        // given
+        Reward otherReward = Reward.builder()
+                .id(REWARD_ID)
+                .name("Coffee")
+                .description("Free coffee")
+                .pointsCost(150)
+                .programId(PROGRAM_ID)
+                .startDate(LocalDate.of(2026, 1, 1))
+                .active(true)
+                .build();
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(rewardRepository.findById(REWARD_ID)).thenReturn(Optional.of(otherReward));
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        // when & then
+        InsufficientPointsException exception = assertThrows(
+                InsufficientPointsException.class,
+                () -> pointsService.redeemReward(USER_ID, redeemRequest)
+        );
+        assertAll(
+                () -> assertEquals("You have 100 points, 150 required", exception.getMessage()),
+                () -> assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus()),
+                () -> assertEquals(100, membership.getPointsBalance()),
+                () -> verify(pointsTransactionRepository, never()).save(any())
+        );
+    }
+
+    @Test
+    void redeemReward_NotMember_ThrowsForbiddenException() {
+        // given
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(rewardRepository.findById(REWARD_ID)).thenReturn(Optional.of(reward));
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.empty());
+        // when & then
+        ForbiddenException exception = assertThrows(
+                ForbiddenException.class,
+                () -> pointsService.redeemReward(USER_ID, redeemRequest)
+        );
+        assertAll(
+                () -> assertEquals(HttpStatus.FORBIDDEN, exception.getStatus()),
+                () -> assertEquals("User 1 is not a member of program 10", exception.getMessage()),
+                () -> verify(pointsTransactionRepository, never()).save(any())
+        );
+    }
+
+    @Test
+    void redeemReward_RewardNotAvailable_ThrowsConflictException() {
+        // given
+        Reward otherReward = Reward.builder()
+                .id(REWARD_ID)
+                .name("Coffee")
+                .description("Free coffee")
+                .pointsCost(50)
+                .programId(PROGRAM_ID)
+                .startDate(LocalDate.of(2026, 1, 1))
+                .active(true)
+                .availableQuantity(0)
+                .build();
+        when(userRepository.existsById(USER_ID)).thenReturn(true);
+        when(rewardRepository.findById(REWARD_ID)).thenReturn(Optional.of(otherReward));
+        when(membershipRepository.findByUserIdAndProgramId(USER_ID, PROGRAM_ID)).thenReturn(Optional.of(membership));
+        when(programRepository.findById(PROGRAM_ID)).thenReturn(Optional.of(program));
+        // when & then
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> pointsService.redeemReward(USER_ID, redeemRequest)
+        );
+        assertAll(
+                () -> assertEquals(HttpStatus.CONFLICT, exception.getStatus()),
+                () -> assertEquals("Reward Coffee is not available", exception.getMessage()),
                 () -> verify(pointsTransactionRepository, never()).save(any())
         );
     }
